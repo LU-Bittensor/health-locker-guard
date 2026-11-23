@@ -1,5 +1,7 @@
+import { RecordPreviewText } from "@/components/RecordPreviewText";
 import { RecordTagPicker } from "@/components/RecordTagPicker";
 import { serializeRecordTags } from "@/lib/record-tags";
+import { recordSource } from "@/lib/record-source";
 import { epicPreview } from "@/lib/epic-preview";
 import { useEffect, useState, type FormEvent } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -110,6 +112,7 @@ export function DocumentViewer({
   demoUser: string;
   onClose: () => void;
 }) {
+  const source = recordSource(record);
   const [canDownload, setCanDownload] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState("");
@@ -129,7 +132,9 @@ export function DocumentViewer({
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (cause) {
       setDownloadError(cause instanceof Error ? cause.message : "Download failed.");
-    } finally { setDownloading(false); }
+    } finally {
+      setDownloading(false);
+    }
   }
   const [preview, setPreview] = useState<{
     url: string;
@@ -146,7 +151,10 @@ export function DocumentViewer({
     setDownloadError("");
     async function load() {
       const permission = await grantRequest<{ level: string }>(
-        `/records/${encodeURIComponent(record.id)}/permission`, demoUser, { signal: controller.signal });
+        `/records/${encodeURIComponent(record.id)}/permission`,
+        demoUser,
+        { signal: controller.signal },
+      );
       if (controller.signal.aborted) return;
       setCanDownload(permission.level === "download");
       const blob = await viewDocument(record.id, demoUser, controller.signal);
@@ -160,7 +168,7 @@ export function DocumentViewer({
       setPreview({
         url,
         type,
-        text: text && record.kind === "Epic import" ? epicPreview(text) : text,
+        text: text && source === "epic" ? epicPreview(text) : text,
       });
     }
     void load().catch((cause: unknown) => {
@@ -171,7 +179,7 @@ export function DocumentViewer({
       controller.abort();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [record.id, record.kind, demoUser]);
+  }, [record.id, source, demoUser]);
 
   return (
     <Dialog
@@ -180,31 +188,75 @@ export function DocumentViewer({
         if (!open) onClose();
       }}
     >
-      <DialogContent className="max-w-5xl border-line bg-ink text-tx">
-        <DialogTitle className="break-all pr-6">{record.name}</DialogTitle>
-        <DialogDescription>{canDownload ? "View and download a copy" : "Preview only"}</DialogDescription>
-        {canDownload && <button disabled={downloading || !preview} onClick={() => void download()}
-          className="rounded border border-line px-4 py-2 disabled:opacity-50">
-          {downloading ? "Downloading…" : "Download record"}
-        </button>}
-        {downloadError && <p role="alert" className="text-red-400">{downloadError}</p>}
+      <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto border-line bg-ink text-tx">
+        <DialogTitle className="break-words pr-6">{record.name}</DialogTitle>
+        <DialogDescription>
+          {canDownload ? "View and download a copy" : "Record preview"}
+        </DialogDescription>
+        <dl className="grid gap-3 rounded-lg border border-line bg-surface2 p-4 text-sm sm:grid-cols-3">
+          <div>
+            <dt className="text-mut">Source</dt>
+            <dd>{recordSource(record) === "epic" ? "Epic" : "MediLink"}</dd>
+          </div>
+          <div>
+            <dt className="text-mut">Record type</dt>
+            <dd>{record.kind || "Not provided"}</dd>
+          </div>
+          <div>
+            <dt className="text-mut">Saved date</dt>
+            <dd>
+              {record.created_at && Number.isFinite(Date.parse(record.created_at))
+                ? new Date(record.created_at).toLocaleDateString()
+                : "Not provided"}
+            </dd>
+          </div>
+          <div className="sm:col-span-3">
+            <dt className="mb-1 text-mut">Tags</dt>
+            <dd className="flex flex-wrap gap-2">
+              {record.tags?.length
+                ? record.tags.map((tag, index) => (
+                    <span
+                      key={`${tag}-${index}`}
+                      className="rounded-full border border-line px-2 py-1 text-xs"
+                    >
+                      {tag}
+                    </span>
+                  ))
+                : "No tags assigned"}
+            </dd>
+          </div>
+        </dl>
+        {canDownload && (
+          <button
+            disabled={downloading || !preview}
+            onClick={() => void download()}
+            className="rounded border border-line px-4 py-2 disabled:opacity-50"
+          >
+            {downloading ? "Downloading…" : "Download record"}
+          </button>
+        )}
+        {downloadError && (
+          <p role="alert" className="text-red-400">
+            {downloadError}
+          </p>
+        )}
         {error ? (
           <p role="alert" className="text-red-400">
-            {error}
+            {error} Refresh the record list to check your current access, then try opening it again.
           </p>
         ) : !preview ? (
           <p role="status">Checking access and loading document…</p>
         ) : preview.type === "text/plain" ? (
-          <pre className="h-[65vh] overflow-auto whitespace-pre-wrap break-words rounded bg-white p-4 text-sm text-black">
-            {preview.text}
-          </pre>
+          <div className="max-h-[55vh] overflow-auto rounded-lg bg-white p-5 text-slate-900 sm:p-6">
+            <RecordPreviewText text={preview.text ?? ""} />
+          </div>
         ) : preview.type.startsWith("image/") ? (
-          <img src={preview.url} alt={record.name} className="h-[65vh] w-full object-contain" />
+          <img src={preview.url} alt={record.name} className="h-[55vh] w-full object-contain" />
         ) : (
           <iframe
             title={record.name}
             src={`${preview.url}#toolbar=0`}
-            className="h-[65vh] w-full rounded bg-white"
+            className="h-[55vh] w-full rounded bg-white"
           />
         )}
       </DialogContent>

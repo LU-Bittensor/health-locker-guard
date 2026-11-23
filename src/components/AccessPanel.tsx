@@ -84,7 +84,7 @@ function AccountGrants({
   const [grants, setGrants] = useState<AccessGrant[]>([]);
   const [recipient, setRecipient] = useState("");
   const [permission, setPermission] = useState<"preview" | "download">("preview");
-  const [scope, setScope] = useState(initialRecordId ? "All records" : "");
+  const [scope, setScope] = useState("All records");
   const [selectedIds, setSelectedIds] = useState<string[]>(
     initialRecordId ? [initialRecordId] : [],
   );
@@ -168,7 +168,10 @@ function AccountGrants({
     try {
       await action();
     } catch (cause) {
-      if (mounted.current) setError(cause instanceof Error ? cause.message : "Request failed.");
+      if (mounted.current)
+        setError(
+          `${cause instanceof Error ? cause.message : "Request failed."} Refresh the access list to check the current status before retrying. Some records may already have been updated.`,
+        );
     } finally {
       mutation.current = false;
       if (mounted.current) setBusy(false);
@@ -187,7 +190,8 @@ function AccountGrants({
     // Set the level before granting access; failure must not create a broader share.
     for (const record of selected) {
       await grantRequest(`/records/${encodeURIComponent(record.id)}/permission`, demoUser, {
-        method: "PUT", body: JSON.stringify({ recipient_id: recipient, level: permission }),
+        method: "PUT",
+        body: JSON.stringify({ recipient_id: recipient, level: permission }),
       });
     }
 
@@ -231,7 +235,7 @@ function AccountGrants({
       if (!mounted.current) return;
       setGrants(indexed);
       setMessage(
-        `Granted ${selected.length} record(s) on AccessRegistry from vault wallet ${me?.wallet}.`,
+        `Shared ${selected.length} record(s) with ${granteeUser.name}. Access level: ${permission === "download" ? "view and download" : "preview only"}. The recipient can find them in Records or Active incoming receipts.`,
       );
       return;
     }
@@ -253,7 +257,7 @@ function AccountGrants({
     ]);
     const active = result.grants.filter((grant) => grant.status === "active").length;
     setMessage(
-      `${active} of ${result.grants.length} record grants active. ${chainEnabled ? "Verified through the server's access registry." : "Local access control; blockchain verification is off."}`,
+      `${active} of ${result.grants.length} record grant(s) active for ${granteeUser.name}. ${active === result.grants.length && active > 0 ? "The recipient can find them in Records or Active incoming receipts." : "Review Setup needs attention below for any grants that are not active."}`,
     );
   }
 
@@ -287,7 +291,9 @@ function AccountGrants({
           item.id === grant.id ? { ...item, status: "revoked", tx_hash: tx } : item,
         ),
       );
-      setMessage("Access revoked on AccessRegistry with vault-signed transaction.");
+      setMessage(
+        `Access revoked for ${grant.recipient_name}. Future opens and downloads through MediLink are blocked. Previously downloaded copies remain with the recipient.`,
+      );
       return;
     }
     const updated = await grantRequest<AccessGrant>(`/grants/${grant.id}`, demoUser, {
@@ -296,7 +302,9 @@ function AccountGrants({
     if (!mounted.current) return;
     setGrants((current) => current.map((item) => (item.id === updated.id ? updated : item)));
     setMessage(
-      updated.status === "revoked" ? "Access revoked." : updated.error || "Revocation pending.",
+      updated.status === "revoked"
+        ? `Access revoked for ${grant.recipient_name}. Future opens and downloads through MediLink are blocked. Previously downloaded copies remain with the recipient.`
+        : updated.error || "Revocation pending. Refresh to check its status.",
     );
   }
 
@@ -353,26 +361,38 @@ function AccountGrants({
         {grant.record_name}
       </h3>
       {grant.owner_id === me?.id && grant.status === "active" && (
-        <label className="block text-sm">Access level
-          <select className={field} value={grant.permission ?? "preview"} disabled={busy}
+        <label className="block text-sm">
+          Access level
+          <select
+            className={field}
+            value={grant.permission ?? "preview"}
+            disabled={busy}
             onChange={(event) => {
               const level = event.target.value as "preview" | "download";
               void perform(async () => {
                 for (const id of grant.record_ids) {
                   await grantRequest(`/records/${encodeURIComponent(id)}/permission`, demoUser, {
-                    method: "PUT", body: JSON.stringify({ recipient_id: grant.recipient_id, level }),
+                    method: "PUT",
+                    body: JSON.stringify({ recipient_id: grant.recipient_id, level }),
                   });
                 }
-                if (mounted.current) setGrants((current) => current.map((item) =>
-                  item.id === grant.id ? { ...item, permission: level } : item));
+                if (mounted.current)
+                  setGrants((current) =>
+                    current.map((item) =>
+                      item.id === grant.id ? { ...item, permission: level } : item,
+                    ),
+                  );
               });
-            }}>
+            }}
+          >
             <option value="preview">Preview only</option>
             <option value="download">Preview and download</option>
           </select>
         </label>
       )}
-      <p className="text-mut">{grant.scope} · {grant.permission === "download" ? "Download allowed" : "Preview only"}</p>
+      <p className="text-mut">
+        {grant.scope} · {grant.permission === "download" ? "Download allowed" : "Preview only"}
+      </p>
       <dl className="grid gap-2 text-sm sm:grid-cols-2">
         <div>
           <dt className="text-xs text-mut">Sender</dt>
@@ -472,7 +492,7 @@ function AccountGrants({
       {error && (
         <p role="alert" className="break-words text-red-400">
           {error}{" "}
-          {!localGrantDemo && (
+          {!localGrantDemo && /session|sign in|unauthorized|authentication/i.test(error) && (
             <Link to="/signin" className="underline">
               Sign in
             </Link>
@@ -486,7 +506,7 @@ function AccountGrants({
         </p>
       )}
       {message && (
-        <p role="status" className="break-all text-aurora">
+        <p role="status" className="break-words rounded-md border border-aurora/40 p-3 text-aurora">
           {message}
         </p>
       )}
@@ -523,6 +543,11 @@ function AccountGrants({
           )}
           {records.length > 0 ? (
             <div className="space-y-2 border-y border-line py-3">
+              <p className="text-sm font-medium">Share saved records</p>
+              <p className="text-mut">
+                Choose a recipient, set their access level, then select the records to share. You
+                can revoke access from Active outgoing receipts.
+              </p>
               <label htmlFor="grant-recipient">Grant access to</label>
               <select
                 id="grant-recipient"
@@ -539,8 +564,13 @@ function AccountGrants({
                 ))}
               </select>
               <label htmlFor="grant-permission">Access level</label>
-              <select id="grant-permission" className={field} value={permission}
-                disabled={busy} onChange={(event) => setPermission(event.target.value as "preview" | "download")}>
+              <select
+                id="grant-permission"
+                className={field}
+                value={permission}
+                disabled={busy}
+                onChange={(event) => setPermission(event.target.value as "preview" | "download")}
+              >
                 <option value="preview">Preview — view only</option>
                 <option value="download">Download — view and save a copy</option>
               </select>
@@ -605,6 +635,13 @@ function AccountGrants({
                     </div>
                   ))}
               </div>
+              <p aria-live="polite" className="rounded-md bg-surface2 p-3">
+                {!recipient
+                  ? "Select a recipient to continue."
+                  : !selectedIds.length
+                    ? "Select at least one record to continue."
+                    : `Ready to share ${selectedIds.length} record(s) with ${users.find((user) => user.id === recipient)?.name ?? "the selected recipient"} · ${permission === "download" ? "View and download" : "Preview only"}.`}
+              </p>
               <button
                 className={`${button} w-full border-aurora/40 text-aurora`}
                 disabled={busy || !recipient || !selectedIds.length}
