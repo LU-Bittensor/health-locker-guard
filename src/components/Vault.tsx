@@ -83,6 +83,9 @@ function Records({
   const [source, setSource] = useState<"all" | RecordSource>("all");
   const [query, setQuery] = useState("");
   const [categories, setCategories] = useState<string[]>([]);
+  const [categoryMatch, setCategoryMatch] = useState<"any" | "all">("any");
+  const [selectedOwnerId, setSelectedOwnerId] = useState("");
+  const [sharedById, setSharedById] = useState("");
   const [kind, setKind] = useState("all");
   const [sort, setSort] = useState<RecordFilters["sort"]>("newest");
   const [page, setPage] = useState(1);
@@ -215,14 +218,50 @@ function Records({
     query,
     sort,
     categories,
+    categoryMatch,
+    ownerId: selectedOwnerId,
+    sharedById,
   });
   const paged = recordPage(filteredRecords, page, pageSize);
   const kinds = [...new Set(records.map((record) => record.kind))].sort();
+  // Build choices exclusively from records already accessible in this view.
+  const owners = [
+    ...new Map(records.map((record) => [record.ownerId, record.ownerName])).entries(),
+  ].sort((a, b) => a[1].localeCompare(b[1]));
+  const senders = owners.filter(([id]) =>
+    records.some((record) => !record.owned && record.ownerId === id),
+  );
+  const ownerLabel = (id: string) =>
+    owners.find(([owner]) => owner === id)?.[1] ?? "Unavailable owner";
+  const categorySummary = categories.length
+    ? `(${categories.join(categoryMatch === "any" ? " OR " : " AND ")})`
+    : "Any category";
+  const searchSummary = [
+    categorySummary,
+    selectedOwnerId ? `Owned by ${ownerLabel(selectedOwnerId)}` : "",
+    sharedById ? `Shared by ${ownerLabel(sharedById)}` : "",
+    filter !== "all" ? (filter === "owned" ? "My records" : "Shared with me") : "",
+    source !== "all" ? `Source: ${source === "epic" ? "Epic" : "MediLink"}` : "",
+    kind !== "all" ? `Type: ${kind}` : "",
+    query.trim() ? `Search: “${query.trim()}”` : "",
+  ]
+    .filter(Boolean)
+    .join(" AND ");
+  const hasFilters =
+    source !== "all" ||
+    !!query.trim() ||
+    kind !== "all" ||
+    categories.length > 0 ||
+    !!selectedOwnerId ||
+    !!sharedById;
   const resetFilters = () => {
     setFilter(sharedOnly ? "shared" : "all");
     setSource("all");
     setKind("all");
     setCategories([]);
+    setCategoryMatch("any");
+    setSelectedOwnerId("");
+    setSharedById("");
     setQuery("");
     setSort("newest");
     setPage(1);
@@ -424,9 +463,80 @@ function Records({
             disabled={loading || !!error}
             existingTags={records.flatMap((record) => record.tags ?? [])}
           />
+          <div className="mt-3 grid gap-3 sm:grid-cols-3">
+            <label className="space-y-1 text-xs text-mut">
+              <span>Combine selected categories</span>
+              <select
+                aria-label="Combine selected categories"
+                value={categoryMatch}
+                disabled={loading || !!error}
+                onChange={(event) => {
+                  setCategoryMatch(event.target.value as "any" | "all");
+                  setPage(1);
+                }}
+                className="w-full rounded-md border border-line bg-surface2 px-3 py-2 text-sm text-tx"
+              >
+                <option value="any">OR — Match any category</option>
+                <option value="all">AND — Match all categories</option>
+              </select>
+            </label>
+            <label className="space-y-1 text-xs text-mut">
+              <span>Owned by</span>
+              <select
+                aria-label="Owned by"
+                value={selectedOwnerId}
+                disabled={loading || !!error}
+                onChange={(event) => {
+                  setSelectedOwnerId(event.target.value);
+                  setPage(1);
+                }}
+                className="w-full rounded-md border border-line bg-surface2 px-3 py-2 text-sm text-tx"
+              >
+                <option value="">Any owner</option>
+                {selectedOwnerId && !owners.some(([id]) => id === selectedOwnerId) && (
+                  <option aria-label="Owned by" value={selectedOwnerId}>
+                    Selected owner (unavailable)
+                  </option>
+                )}
+                {owners.map(([id, name]) => (
+                  <option key={id} value={id}>
+                    {name} ({id.slice(0, 8)})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="space-y-1 text-xs text-mut">
+              <span>Shared by</span>
+              <select
+                aria-label="Shared by"
+                value={sharedById}
+                disabled={loading || !!error}
+                onChange={(event) => {
+                  setSharedById(event.target.value);
+                  setPage(1);
+                }}
+                className="w-full rounded-md border border-line bg-surface2 px-3 py-2 text-sm text-tx"
+              >
+                <option value="">Anyone</option>
+                {sharedById && !senders.some(([id]) => id === sharedById) && (
+                  <option aria-label="Shared by" value={sharedById}>
+                    Selected sender (unavailable)
+                  </option>
+                )}
+                {senders.map(([id, name]) => (
+                  <option key={id} value={id}>
+                    {name} ({id.slice(0, 8)})
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
           <p className="mt-2 text-xs text-mut">
-            Matches any selected category, combined with the other filters. Existing custom tags
-            remain available.
+            Category matches must also meet every other active filter. Shared by identifies the
+            owner of an incoming shared record.
+          </p>
+          <p role="status" className="mt-2 break-words text-sm">
+            {searchSummary}
           </p>
         </div>
         {error ? (
@@ -448,7 +558,7 @@ function Records({
         ) : !loading && filteredRecords.length === 0 ? (
           <div className="p-8 text-center">
             <h2 className="font-medium">
-              {source !== "all" || query.trim() || kind !== "all" || categories.length > 0
+              {hasFilters
                 ? "No matching records"
                 : filter === "owned"
                   ? "No owned records"
@@ -457,7 +567,7 @@ function Records({
                     : "No records yet"}
             </h2>
             <p className="mt-2 text-sm text-mut">
-              {source !== "all" || query.trim() || kind !== "all" || categories.length > 0
+              {hasFilters
                 ? "No records match your filters. Clear filters to see the available records."
                 : filter === "owned"
                   ? "Records you own will appear here."

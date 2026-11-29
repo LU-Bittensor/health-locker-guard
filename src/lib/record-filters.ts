@@ -1,4 +1,4 @@
-import { matchesCategories } from "./record-tags";
+import { matchesCategories, type CategoryMatch } from "./record-tags";
 import type { GrantRecord } from "./grant-api";
 import { recordSource, type RecordSource } from "./record-source";
 
@@ -7,10 +7,13 @@ export type RecordFilters = {
   source: "all" | RecordSource;
   kind: string;
   categories?: string[];
+  categoryMatch?: CategoryMatch;
+  ownerId?: string;
+  sharedById?: string;
   query: string;
   sort: "newest" | "oldest" | "name";
 };
-type SearchableRecord = GrantRecord & { owned: boolean; ownerName: string };
+type SearchableRecord = GrantRecord & { owned: boolean; ownerName: string; ownerId?: string };
 
 /** Combine metadata filters without fetching/decrypting private document contents. */
 export function filterRecords<T extends SearchableRecord>(
@@ -22,7 +25,10 @@ export function filterRecords<T extends SearchableRecord>(
     if (filters.ownership !== "all" && r.owned !== (filters.ownership === "owned")) return false;
     if (filters.source !== "all" && recordSource(r) !== filters.source) return false;
     if (filters.kind !== "all" && r.kind !== filters.kind) return false;
-    if (!matchesCategories(r.tags ?? [], filters.categories ?? [])) return false;
+    if (filters.ownerId && r.ownerId !== filters.ownerId) return false;
+    if (filters.sharedById && (r.owned || r.ownerId !== filters.sharedById)) return false;
+    if (!matchesCategories(r.tags ?? [], filters.categories ?? [], filters.categoryMatch))
+      return false;
     const text = [r.name, r.id, r.kind, r.ownerName, ...(r.tags ?? [])]
       .join(" ")
       .toLocaleLowerCase();

@@ -77,14 +77,17 @@ export function categoryLabel(value: string): string {
   return match?.label ?? value;
 }
 
-/** OR between selected categories; no selection means all records. */
-export function matchesCategories(tags: readonly string[], selected: readonly string[]): boolean {
-  return (
-    !selected.length ||
-    selected.some((value) =>
-      tags.some((tag) => key(categoryLabel(tag)) === key(categoryLabel(value))),
-    )
-  );
+export type CategoryMatch = "any" | "all";
+
+/** Group selected categories with OR (any) or AND (all); no selection is unrestricted. */
+export function matchesCategories(
+  tags: readonly string[],
+  selected: readonly string[],
+  mode: CategoryMatch = "any",
+): boolean {
+  const matches = (value: string) =>
+    tags.some((tag) => key(categoryLabel(tag)) === key(categoryLabel(value)));
+  return !selected.length || (mode === "all" ? selected.every(matches) : selected.some(matches));
 }
 
 /** Validate serialization before passing the unchanged string-tag contract to the API. */
