@@ -39,7 +39,12 @@ export function UploadDocumentDialog({
       onUploaded();
       onOpenChange(false);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Upload failed. Please try again.");
+      const message = cause instanceof Error ? cause.message : "Upload failed. Please try again.";
+      setError(
+        /encrypted document store|DOCUMENT_STORAGE_BACKEND/i.test(message)
+          ? `${message} Unlock still worked — the API storage backend must be hippius or local.`
+          : message,
+      );
     } finally {
       setBusy(false);
     }
@@ -108,7 +113,7 @@ export function DocumentViewer({
   demoUser,
   onClose,
 }: {
-  record: GrantRecord;
+  record: GrantRecord & { ownerId?: string };
   demoUser: string;
   onClose: () => void;
 }) {
@@ -121,7 +126,10 @@ export function DocumentViewer({
     setDownloadError("");
     try {
       // Fetch again so revocation and permission changes are checked on each download.
-      const blob = await viewDocument(record.id, demoUser, new AbortController().signal, true);
+      const blob = await viewDocument(record.id, demoUser, new AbortController().signal, {
+        download: true,
+        ownerId,
+      });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
@@ -142,6 +150,7 @@ export function DocumentViewer({
     text?: string | undefined;
   } | null>(null);
   const [error, setError] = useState("");
+  const ownerId = record.owner_id || record.ownerId;
   useEffect(() => {
     const controller = new AbortController();
     let url: string | undefined;
@@ -157,7 +166,9 @@ export function DocumentViewer({
       );
       if (controller.signal.aborted) return;
       setCanDownload(permission.level === "download");
-      const blob = await viewDocument(record.id, demoUser, controller.signal);
+      const blob = await viewDocument(record.id, demoUser, controller.signal, {
+        ownerId,
+      });
       const type = blob.type.split(";")[0] ?? "";
       if (!["application/pdf", "image/png", "image/jpeg", "text/plain"].includes(type)) {
         throw new Error("This document type cannot be previewed.");
@@ -179,7 +190,7 @@ export function DocumentViewer({
       controller.abort();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [record.id, source, demoUser]);
+  }, [record.id, source, ownerId, demoUser]);
 
   return (
     <Dialog

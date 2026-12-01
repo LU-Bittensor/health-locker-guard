@@ -370,7 +370,7 @@ function SignIn() {
             <p className="text-center text-[11px] text-mut">
               {isPatient
                 ? "Patients can manage records, uploads, and who has access."
-                : "Care providers can view shared records and upload new documents."}
+                : "Care providers can view records patients shared with them and manage those grants."}
             </p>
 
             <button

@@ -1,4 +1,4 @@
-/** Minimal AccessRegistry ABI for vault-signed writes + grant discovery. */
+/** AccessRegistry ABI: resource registration, opaque ACL commitments, prove events. */
 export const accessRegistryAbi = [
   {
     type: "function",
@@ -38,6 +38,16 @@ export const accessRegistryAbi = [
     stateMutability: "nonpayable",
     inputs: [{ name: "resourceId", type: "bytes32" }],
     outputs: [{ name: "nonce", type: "bytes32" }],
+  },
+  {
+    type: "function",
+    name: "tryAccess",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "resourceId", type: "bytes32" },
+      { name: "response", type: "bytes32" },
+    ],
+    outputs: [{ name: "granted", type: "bool" }],
   },
   {
     type: "function",
@@ -96,6 +106,35 @@ export const accessRegistryAbi = [
       { name: "owner", type: "address", indexed: false },
       { name: "dataHash", type: "bytes32", indexed: false },
       { name: "dataCid", type: "string", indexed: false },
+    ],
+  },
+  {
+    type: "event",
+    name: "ChallengeIssued",
+    inputs: [
+      { name: "resourceId", type: "bytes32", indexed: true },
+      { name: "requester", type: "address", indexed: true },
+      { name: "nonce", type: "bytes32", indexed: false },
+      { name: "expiry", type: "uint256", indexed: false },
+    ],
+  },
+  {
+    type: "event",
+    name: "AccessGranted",
+    inputs: [
+      { name: "resourceId", type: "bytes32", indexed: true },
+      { name: "requester", type: "address", indexed: true },
+      { name: "dataHash", type: "bytes32", indexed: false },
+      { name: "grantedAt", type: "uint256", indexed: false },
+    ],
+  },
+  {
+    type: "event",
+    name: "AccessDenied",
+    inputs: [
+      { name: "resourceId", type: "bytes32", indexed: true },
+      { name: "requester", type: "address", indexed: true },
+      { name: "deniedAt", type: "uint256", indexed: false },
     ],
   },
 ] as const;

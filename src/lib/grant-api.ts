@@ -202,14 +202,53 @@ export async function shareDocumentKey(recordId: string, recipient: GrantUser, d
   }
 }
 
-export async function viewDocument(id: string, demoUser: string, signal: AbortSignal, download = false) {
+export async function viewDocument(
+  id: string,
+  demoUser: string,
+  signal: AbortSignal,
+  opts: boolean | { download?: boolean; ownerId?: string } = false,
+) {
+  const download = typeof opts === "boolean" ? opts : Boolean(opts.download);
+  const ownerIdOpt = typeof opts === "boolean" ? undefined : opts.ownerId;
+  const { registryConfigured, proveSharedOpenAccess } = await import("@/lib/registry-wallet");
+
+  // Grantee opens: prove on-chain BEFORE fetching encryption/bytes. Never load a
+  // shared file without AccessGranted (requestChallenge + verifyAccess).
+  if (registryConfigured()) {
+    const session = await documentVault();
+    // Prefer caller-provided ownerId (from grant/ledger row) so we do not hit
+    // ACL-gated metadata before the on-chain proof completes.
+    let ownerId = ownerIdOpt;
+    if (!ownerId) {
+      const meta = await fetchRecordMetadata(id, demoUser);
+      ownerId = meta.owner_id;
+    }
+    if (ownerId && ownerId !== session.userId) {
+      const users = await grantRequest<GrantUser[]>("/users", demoUser, { signal });
+      const ownerX25519 = users.find((user) => user.id === ownerId)?.x25519PublicKeyB64;
+      if (!ownerX25519) {
+        throw new Error(
+          "Owner encryption public key is unknown; cannot prove access when opening this shared file.",
+        );
+      }
+      if (signal.aborted) throw new DOMException("Aborted", "AbortError");
+      const result = await proveSharedOpenAccess({
+        recordId: id,
+        ownerX25519PublicKeyB64: ownerX25519,
+      });
+      if (!result.granted) {
+        throw new Error("On-chain access proof failed — no active grant for this shared file.");
+      }
+    }
+  }
+
   const info = await grantRequest<EncryptionInfo & { client_encrypted: boolean }>(
     `/records/${encodeURIComponent(id)}/encryption`,
     demoUser,
     { signal },
   );
-  const session = info.client_encrypted ? await documentVault() : null;
-  if (session) {
+  const session = info.client_encrypted || registryConfigured() ? await documentVault() : null;
+  if (session && info.client_encrypted) {
     if (info.manifest.record_id !== id) throw new Error("Document identity mismatch.");
     if (info.manifest.owner_id !== session.userId) {
       await confirmDocumentIdentity(
@@ -220,12 +259,13 @@ export async function viewDocument(id: string, demoUser: string, signal: AbortSi
       );
     }
   }
+
   const response = await authenticatedRequest(
     `/records/${encodeURIComponent(id)}/${download ? "download" : "document"}`,
     demoUser,
     { method: "POST", signal },
   );
-  if (!session) return response.blob();
+  if (!session || !info.client_encrypted) return response.blob();
   const original = await decryptDocument(
     new Uint8Array(await response.arrayBuffer()),
     info,

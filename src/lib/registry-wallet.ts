@@ -4,6 +4,7 @@ import {
   http,
   type Hex,
   type Address,
+  type Transport,
   keccak256,
   encodePacked,
   stringToBytes,
@@ -16,15 +17,47 @@ import { getVaultSession } from "@/lib/vault-session";
 import { ensureGas } from "@/lib/faucet";
 import { grantRequest } from "@/lib/grant-api";
 
-const rpcUrl = import.meta.env["VITE_EVM_RPC_URL"] || "http://127.0.0.1:8545";
 const chainId = Number(import.meta.env["VITE_EVM_CHAIN_ID"] || "31337");
 const registryAddress = (import.meta.env["VITE_ACCESS_REGISTRY"] || "") as Address;
+
+/**
+ * Local Hardhat: direct RPC. Subtensor testnet: same-origin Vite proxy `/evm-rpc`
+ * (see vite.config.ts) so the browser never talks to the public RPC directly.
+ */
+const rpcUrl =
+  chainId === 945
+    ? "/evm-rpc"
+    : import.meta.env["VITE_EVM_RPC_URL"] || "http://127.0.0.1:8545";
 
 const localChain = {
   ...hardhat,
   id: chainId,
+  name: chainId === 945 ? "Subtensor EVM Testnet" : hardhat.name,
   rpcUrls: { default: { http: [rpcUrl] } },
 } as const;
+
+async function rpcFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    try {
+      const response = await fetch(input, init);
+      if (response.status !== 429) return response;
+      lastError = new Error("EVM RPC rate limited (429)");
+    } catch (error) {
+      lastError = error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, Math.min(20_000, 750 * 2 ** attempt)));
+  }
+  throw lastError instanceof Error ? lastError : new Error("EVM RPC unavailable");
+}
+
+function rpcTransport(): Transport {
+  return http(rpcUrl, {
+    timeout: 60_000,
+    retryCount: 2,
+    fetchFn: rpcFetch,
+  });
+}
 
 export async function resolveRegistryAddress(): Promise<Address> {
   if (chainId === 31337) {
@@ -57,11 +90,12 @@ function requireVaultAccount() {
 
 function clients() {
   const account = requireVaultAccount();
-  const publicClient = createPublicClient({ chain: localChain, transport: http(rpcUrl) });
+  const transport = rpcTransport();
+  const publicClient = createPublicClient({ chain: localChain, transport });
   const walletClient = createWalletClient({
     account,
     chain: localChain,
-    transport: http(rpcUrl),
+    transport,
   });
   return { account, publicClient, walletClient };
 }
@@ -76,8 +110,8 @@ export function dataHashFromCid(dataCid: string): Hex {
 }
 
 /**
- * Interim commitment until client-side X25519 DH is wired:
- * keccak256(ownerPub || granteeAddr || resourceId).
+ * ACL commitment for vault grants: binds owner X25519 pub + grantee + resource.
+ * Document encryption uses X25519 key-wrap separately; classical DH on-chain is unused.
  */
 export function interimCommitment(params: {
   ownerX25519PublicKeyB64: string;
@@ -204,20 +238,52 @@ export async function proveAccessOnChain(params: {
     const verifyTx = await walletClient.writeContract({
       address: registry,
       abi: accessRegistryAbi,
-      functionName: "verifyAccess",
+      functionName: "tryAccess",
       args: [resourceId, response],
       account,
       chain: localChain,
     });
-    await publicClient.waitForTransactionReceipt({ hash: verifyTx });
-    const granted = await publicClient.readContract({
-      address: registry,
-      abi: accessRegistryAbi,
-      functionName: "hasGrant",
-      args: [resourceId, account.address],
-    });
-    return { challengeTx, verifyTx, granted: Boolean(granted) };
+    const verifyReceipt = await publicClient.waitForTransactionReceipt({ hash: verifyTx });
+    const grantedTopic = keccak256(stringToBytes("AccessGranted(bytes32,address,bytes32,uint256)"));
+    const deniedTopic = keccak256(stringToBytes("AccessDenied(bytes32,address,uint256)"));
+    let granted = false;
+    for (const log of verifyReceipt.logs) {
+      const topic = log.topics[0]?.toLowerCase();
+      if (topic === grantedTopic.toLowerCase()) {
+        granted = true;
+        break;
+      }
+      if (topic === deniedTopic.toLowerCase()) {
+        granted = false;
+        break;
+      }
+    }
+    return { challengeTx, verifyTx, granted };
   });
+}
+
+/**
+ * Grantee prove path used when opening a shared file.
+ * Builds the same interim commitment as grant time, then requestChallenge + tryAccess
+ * so AccessRegistry always emits AccessGranted or AccessDenied.
+ */
+export async function proveSharedOpenAccess(params: {
+  recordId: string;
+  ownerX25519PublicKeyB64: string;
+  grantee?: Address;
+}): Promise<{ challengeTx: Hex; verifyTx: Hex; granted: boolean }> {
+  const session = getVaultSession();
+  if (!session?.contents.evmAddress) {
+    throw new Error("Unlock your vault to prove access when opening a shared file.");
+  }
+  const grantee = (params.grantee || (session.contents.evmAddress as Address)) as Address;
+  const resourceId = resourceIdFromRecord(params.recordId);
+  const commitment = interimCommitment({
+    ownerX25519PublicKeyB64: params.ownerX25519PublicKeyB64,
+    grantee,
+    resourceId,
+  });
+  return proveAccessOnChain({ recordId: params.recordId, commitment });
 }
 
 export function registryConfigured(): boolean {
@@ -255,7 +321,7 @@ export function recordIdFromDataCid(dataCid: string): string | null {
 }
 
 function publicClientOnly() {
-  return createPublicClient({ chain: localChain, transport: http(rpcUrl) });
+  return createPublicClient({ chain: localChain, transport: rpcTransport() });
 }
 
 /**
@@ -266,23 +332,30 @@ export async function listSharedGrantsForVault(
   grantee?: Address | null,
 ): Promise<SharedOnChainGrant[]> {
   if (!registryConfigured()) return [];
-  const registry = await resolveRegistryAddress();
   const address = (grantee || vaultEvmAddress()) as Address | null;
   if (!address) {
     throw new Error("Unlock your vault to load on-chain shares.");
   }
+  // Subtensor public RPC denies eth_getLogs. Shared UI uses dual-write /api/grants.
+  if (chainId !== 31337) return [];
 
+  const registry = await resolveRegistryAddress();
   const publicClient = publicClientOnly();
-  const grantLogs = await publicClient.getContractEvents({
-    address: registry,
-    abi: accessRegistryAbi,
-    eventName: "AccessGrantSet",
-    args: { grantee: address },
-    fromBlock: 0n,
-    toBlock: "latest",
-  });
+  let grantLogs: Awaited<ReturnType<typeof publicClient.getContractEvents>> = [];
+  try {
+    grantLogs = await publicClient.getContractEvents({
+      address: registry,
+      abi: accessRegistryAbi,
+      eventName: "AccessGrantSet",
+      args: { grantee: address },
+      fromBlock: 0n,
+      toBlock: "latest",
+    });
+  } catch (error) {
+    console.warn("listSharedGrantsForVault skipped (RPC):", error);
+    return [];
+  }
 
-  // Latest grant log per resource wins for tx/block metadata.
   const latestByResource = new Map<
     string,
     { resourceId: Hex; dataHash: Hex; txHash: Hex | null; blockNumber: bigint | null }

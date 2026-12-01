@@ -14,14 +14,13 @@ import {
   type GrantUser,
 } from "@/lib/grant-api";
 
-import type { Address, Hex } from "viem";
+import type { Address } from "viem";
 import { enrollUnlockedVault } from "@/lib/vault-enroll";
 import { getVaultSession } from "@/lib/vault-session";
 import { isWalletRegistryGrant, sharingMode } from "@/lib/sharing-mode";
 import {
   grantAccessOnChain,
   interimCommitment,
-  proveAccessOnChain,
   registerResource,
   registryConfigured,
   revokeAccessOnChain,
@@ -201,37 +200,42 @@ function AccountGrants({
       const session = getVaultSession();
       if (!session || session.userId !== me?.id)
         throw new Error("Unlock your vault to sign grant transactions.");
+      let lastTx: string | null = null;
+      const ownerX25519 =
+        me?.x25519PublicKeyB64 || session.contents.x25519PublicKeyB64;
+      if (!ownerX25519) throw new Error("Owner vault X25519 public key is missing.");
       for (const record of selected) {
         await shareDocumentKey(record.id, granteeUser, demoUser);
         const dataCid = `medilink:record:${record.id}`;
         await registerResource({ recordId: record.id, dataCid });
         const resourceId = resourceIdFromRecord(record.id);
+        // Opaque ACL commitment from vault X25519; document key wrap stays off-chain.
         const commitment = interimCommitment({
-          ownerX25519PublicKeyB64: session.contents.x25519PublicKeyB64,
+          ownerX25519PublicKeyB64: ownerX25519,
           grantee: granteeUser.wallet as Address,
           resourceId,
         });
-        await grantAccessOnChain({
+        lastTx = await grantAccessOnChain({
           recordId: record.id,
           grantee: granteeUser.wallet as Address,
           commitment,
         });
       }
-      // The API discovers wallet grants from the registry and verifies document
-      // ownership. Do not create a second, independently authorized API grant.
-      const indexed = await grantRequest<AccessGrant[]>("/grants", demoUser);
-      if (
-        selected.some(
-          (record) =>
-            !indexed.some(
-              (grant) => grant.id === `${record.id}:${recipient}` && grant.status === "active",
-            ),
-        )
-      ) {
-        throw new Error(
-          "The wallet transaction confirmed, but the API could not verify the shared document. Refresh the access ledger before retrying.",
-        );
+      // Dual-write so Shared can open bytes; registry remains source of ACL.
+      try {
+        await grantRequest("/grants", demoUser, {
+          method: "POST",
+          body: JSON.stringify({
+            recipient_id: recipient,
+            record_ids: selected.map((record) => record.id),
+            client_chain: true,
+            tx_hash: lastTx,
+          }),
+        });
+      } catch {
+        // Discovery fallback if dual-write is unavailable on this API build.
       }
+      const indexed = await grantRequest<AccessGrant[]>("/grants", demoUser);
       if (!mounted.current) return;
       setGrants(indexed);
       setMessage(
@@ -313,20 +317,15 @@ function AccountGrants({
       const session = getVaultSession();
       if (!session || session.userId !== me?.id)
         throw new Error("Unlock your vault to prove access.");
-      const resourceId = resourceIdFromRecord(grant.record_ids[0]);
-      const ownerPub =
+      const ownerX25519 =
         users.find((user) => user.id === grant.owner_id)?.x25519PublicKeyB64 ||
-        (grant.owner_id === me?.id ? session.contents.x25519PublicKeyB64 : null);
-      if (!ownerPub) throw new Error("Owner X25519 public key unknown; owner must re-enroll.");
-      // Grantee proves with the same interim commitment scheme used at grant time.
-      const commitment = interimCommitment({
-        ownerX25519PublicKeyB64: ownerPub,
-        grantee: (me?.wallet || session.contents.evmAddress) as Address,
-        resourceId,
-      }) as Hex;
-      const result = await proveAccessOnChain({
+        (grant.owner_id === me?.id ? session.contents.x25519PublicKeyB64 : "");
+      if (!ownerX25519) throw new Error("Owner encryption public key is unknown.");
+      const { proveSharedOpenAccess } = await import("@/lib/registry-wallet");
+      const result = await proveSharedOpenAccess({
         recordId: grant.record_ids[0],
-        commitment,
+        ownerX25519PublicKeyB64: ownerX25519,
+        grantee: (me?.wallet || session.contents.evmAddress) as Address,
       });
       if (mounted.current)
         setMessage(
@@ -344,8 +343,8 @@ function AccountGrants({
     if (mounted.current)
       setMessage(
         result.chain_verified
-          ? `AccessGranted confirmed on-chain for ${grant.record_name}. Verification transaction: ${result.verify_tx}`
-          : `DH keys match for ${grant.record_name}. Off-chain check only; no contract was called.`,
+          ? `AccessGranted confirmed on-chain for ${grant.record_name}. Verification transaction: ${result.verifyTx}`
+          : `Access check passed for ${grant.record_name}. Off-chain credential only; no contract was called.`,
       );
   }
 

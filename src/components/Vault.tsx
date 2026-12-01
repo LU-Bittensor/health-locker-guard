@@ -79,6 +79,8 @@ function Records({
   const [error, setError] = useState("");
   const [sharedHint, setSharedHint] = useState("");
   const [uploadsConfigured, setUploadsConfigured] = useState(true);
+  const [clientEncryption, setClientEncryption] = useState(true);
+  const [storageBackend, setStorageBackend] = useState("");
   const [filter, setFilter] = useState<"all" | "owned" | "shared">(sharedOnly ? "shared" : "all");
   const [source, setSource] = useState<"all" | RecordSource>("all");
   const [query, setQuery] = useState("");
@@ -104,10 +106,12 @@ function Records({
         localGrantDemo
           ? Promise.resolve(demoUser === "patient" ? "patient" : "provider")
           : fetchRole(),
-        grantRequest<{ chain: boolean; document_uploads_configured?: boolean }>(
-          "/health",
-          demoUser,
-        ),
+        grantRequest<{
+          chain: boolean;
+          document_uploads_configured?: boolean;
+          client_encryption?: boolean;
+          document_storage_backend?: string;
+        }>("/health", demoUser),
       ]);
       const visible = new Map<string, VisibleRecord>();
       if (!sharedOnly)
@@ -192,6 +196,8 @@ function Records({
         setRecords([...visible.values()]);
         setCanUpload(role === "patient" && health.document_uploads_configured !== false);
         setUploadsConfigured(health.document_uploads_configured !== false);
+        setClientEncryption(health.client_encryption !== false);
+        setStorageBackend(health.document_storage_backend ?? "");
       }
     }
     void load()
@@ -275,12 +281,14 @@ function Records({
             {localGrantDemo ? "Access testing" : "Your vault"}
           </p>
           <h1 className="text-3xl font-semibold tracking-tight">
-            {sharedOnly || ownerId ? "Shared records" : "Records"}
+            {sharedOnly || ownerId ? "Shared with you" : "Records"}
           </h1>
           <p className="mt-2 max-w-xl text-sm text-mut">
             {localGrantDemo
               ? "The demo records used for your access tests. Shared records appear while their grants are active."
-              : "Your Epic imports, MediLink documents, and shared records in one place."}
+              : sharedOnly || ownerId
+                ? "Records patients have granted you. Opening a shared file proves access on-chain; revoked grants disappear here."
+                : "Your Epic imports, MediLink documents, and shared records in one place."}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -319,6 +327,13 @@ function Records({
           <p className="border-b border-line px-5 py-3 text-sm text-mut">
             Document storage is not configured here. Existing legacy Epic imports may still be
             available. New encrypted uploads and imports require document storage.
+          </p>
+        )}
+        {uploadsConfigured && !clientEncryption && !sharedOnly && (
+          <p role="status" className="border-b border-line px-5 py-3 text-sm text-amber-200/90">
+            This API store ({storageBackend || "unknown"}) does not accept browser-encrypted
+            uploads. Set DOCUMENT_STORAGE_BACKEND=hippius (or local) and restart the API, or
+            uploads will return HTTP 409.
           </p>
         )}
         <div className="flex items-center justify-between border-b border-line px-5 py-4">
