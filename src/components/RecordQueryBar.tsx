@@ -1,6 +1,7 @@
 import { CATEGORY_LABELS, type RecordQuery, type ViewRecord } from "@/lib/record-package";
 
-const field = "w-full rounded-md border border-line bg-surface2 px-3 py-2 text-sm text-tx [color-scheme:dark]";
+const field =
+  "w-full rounded-md border border-line bg-surface2 px-3 py-2 text-sm text-tx [color-scheme:dark]";
 
 export function recordDay(date: string | null) {
   return date?.slice(0, 10) || "No date";
