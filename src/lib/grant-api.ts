@@ -109,7 +109,7 @@ export async function grantRequest<T>(
   return response.json() as Promise<T>;
 }
 
-async function documentVault() {
+export async function documentVault() {
   const { data, error } = await supabase.auth.getSession();
   if (error) throw error;
   const session = getVaultSession();
@@ -217,7 +217,15 @@ export async function rewrapOwnedDocuments(
 ): Promise<{ total: number; failed: string[] }> {
   const session = await documentVault();
   const current = session.contents.x25519PublicKeyB64;
-  const records = (await listOwnedRecords(demoUser)).filter((record) => record.client_encrypted);
+  const views = await grantRequest<
+    { id: string; owner_id: string; recipient_name: string; status: string }[]
+  >("/views", demoUser);
+  const records = [
+    ...(await listOwnedRecords(demoUser)).filter((record) => record.client_encrypted),
+    ...views
+      .filter((view) => view.owner_id === session.userId && view.status === "active")
+      .map((view) => ({ id: view.id, name: `Record view for ${view.recipient_name}` })),
+  ];
   const failed: string[] = [];
   for (const [index, record] of records.entries()) {
     onProgress?.(index, records.length);

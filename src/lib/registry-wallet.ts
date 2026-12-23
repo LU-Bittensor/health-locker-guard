@@ -179,6 +179,23 @@ export async function grantAccessOnChain(params: {
   });
 }
 
+/** Register a record and grant one wallet access to it. Returns the grant transaction. */
+export async function grantRecordOnChain(params: {
+  recordId: string;
+  grantee: Address;
+  ownerX25519PublicKeyB64: string;
+}): Promise<Hex> {
+  const { recordId, grantee, ownerX25519PublicKeyB64 } = params;
+  await registerResource({ recordId, dataCid: `medilink:record:${recordId}` });
+  // Opaque ACL commitment from vault X25519; document key wrap stays off-chain.
+  const commitment = interimCommitment({
+    ownerX25519PublicKeyB64,
+    grantee,
+    resourceId: resourceIdFromRecord(recordId),
+  });
+  return grantAccessOnChain({ recordId, grantee, commitment });
+}
+
 export async function revokeAccessOnChain(params: {
   recordId: string;
   grantee: Address;

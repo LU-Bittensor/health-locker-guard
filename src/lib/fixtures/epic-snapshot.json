@@ -1,0 +1,742 @@
+{
+  "format": "medilink-epic-snapshot-v1",
+  "bundle": {
+    "resourceType": "Bundle",
+    "type": "collection",
+    "entry": [
+      {
+        "resource": {
+          "resourceType": "Patient",
+          "id": "pt1",
+          "identifier": [
+            {
+              "system": "urn:mrn",
+              "value": "MRN-SECRET-1"
+            }
+          ],
+          "name": [
+            {
+              "use": "official",
+              "text": "Test Patient",
+              "given": ["Test"],
+              "family": "Patient"
+            }
+          ],
+          "birthDate": "1980-02-03",
+          "gender": "female",
+          "telecom": [
+            {
+              "system": "phone",
+              "value": "555-0100"
+            }
+          ],
+          "address": [
+            {
+              "line": ["1 Example Street"]
+            }
+          ]
+        }
+      },
+      {
+        "resource": {
+          "resourceType": "Encounter",
+          "id": "e1",
+          "status": "finished",
+          "class": {
+            "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+            "code": "AMB",
+            "display": "ambulatory"
+          },
+          "type": [
+            {
+              "text": "Office visit"
+            }
+          ],
+          "subject": {
+            "reference": "Patient/pt1",
+            "display": "Test Patient"
+          },
+          "period": {
+            "start": "2025-03-02T09:00:00Z",
+            "end": "2025-03-02T09:00:00Z"
+          },
+          "serviceProvider": {
+            "reference": "Organization/o1",
+            "display": "Northside General Hospital"
+          },
+          "reasonCode": [
+            {
+              "text": "Follow-up for anxiety disorder"
+            }
+          ],
+          "diagnosis": [
+            {
+              "condition": {
+                "reference": "Condition/c2",
+                "display": "Anxiety disorder"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "resource": {
+          "resourceType": "Encounter",
+          "id": "e2",
+          "status": "finished",
+          "class": {
+            "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+            "code": "AMB",
+            "display": "ambulatory"
+          },
+          "type": [
+            {
+              "text": "Therapy session"
+            }
+          ],
+          "subject": {
+            "reference": "Patient/pt1",
+            "display": "Test Patient"
+          },
+          "period": {
+            "start": "2025-05-10T14:00:00Z",
+            "end": "2025-05-10T14:00:00Z"
+          },
+          "serviceProvider": {
+            "reference": "Organization/o2",
+            "display": "Lakeview Behavioral Health"
+          }
+        }
+      },
+      {
+        "resource": {
+          "resourceType": "Observation",
+          "id": "bp1",
+          "status": "final",
+          "category": [
+            {
+              "coding": [
+                {
+                  "code": "vital-signs"
+                }
+              ]
+            }
+          ],
+          "code": {
+            "text": "Blood pressure",
+            "coding": [
+              {
+                "system": "http://loinc.org",
+                "code": "85354-9",
+                "display": "Blood pressure"
+              }
+            ]
+          },
+          "subject": {
+            "reference": "Patient/pt1"
+          },
+          "effectiveDateTime": "2025-03-02T09:10:00Z",
+          "encounter": {
+            "reference": "Encounter/e1",
+            "display": "Visit"
+          },
+          "component": [
+            {
+              "code": {
+                "coding": [
+                  {
+                    "system": "http://loinc.org",
+                    "code": "8480-6"
+                  }
+                ]
+              },
+              "valueQuantity": {
+                "value": 122,
+                "unit": "mmHg"
+              }
+            },
+            {
+              "code": {
+                "coding": [
+                  {
+                    "system": "http://loinc.org",
+                    "code": "8462-4"
+                  }
+                ]
+              },
+              "valueQuantity": {
+                "value": 78,
+                "unit": "mmHg"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "resource": {
+          "resourceType": "Observation",
+          "id": "hr1",
+          "status": "final",
+          "category": [
+            {
+              "coding": [
+                {
+                  "code": "vital-signs"
+                }
+              ]
+            }
+          ],
+          "code": {
+            "text": "Heart rate",
+            "coding": [
+              {
+                "system": "http://loinc.org",
+                "code": "8867-4",
+                "display": "Heart rate"
+              }
+            ]
+          },
+          "subject": {
+            "reference": "Patient/pt1"
+          },
+          "effectiveDateTime": "2025-05-10T14:05:00Z",
+          "encounter": {
+            "reference": "Encounter/e2",
+            "display": "Visit"
+          },
+          "valueQuantity": {
+            "value": 88,
+            "unit": "/min"
+          }
+        }
+      },
+      {
+        "resource": {
+          "resourceType": "Observation",
+          "id": "a1c",
+          "status": "final",
+          "category": [
+            {
+              "coding": [
+                {
+                  "code": "laboratory"
+                }
+              ]
+            }
+          ],
+          "code": {
+            "text": "Hemoglobin A1c",
+            "coding": [
+              {
+                "system": "http://loinc.org",
+                "code": "4548-4",
+                "display": "Hemoglobin A1c"
+              }
+            ]
+          },
+          "subject": {
+            "reference": "Patient/pt1"
+          },
+          "effectiveDateTime": "2024-11-20",
+          "valueQuantity": {
+            "value": 6.1,
+            "unit": "%"
+          },
+          "performer": [
+            {
+              "reference": "Organization/o3",
+              "display": "Riverbend Lab"
+            }
+          ],
+          "text": {
+            "status": "generated",
+            "div": "<div>Hidden narrative: Anxiety disorder</div>"
+          },
+          "note": [
+            {
+              "text": "Drawn during anxiety treatment"
+            }
+          ]
+        }
+      },
+      {
+        "resource": {
+          "resourceType": "Observation",
+          "id": "ldl",
+          "status": "final",
+          "category": [
+            {
+              "coding": [
+                {
+                  "code": "laboratory"
+                }
+              ]
+            }
+          ],
+          "code": {
+            "text": "LDL cholesterol",
+            "coding": [
+              {
+                "system": "http://loinc.org",
+                "code": "13457-7",
+                "display": "LDL cholesterol"
+              }
+            ]
+          },
+          "subject": {
+            "reference": "Patient/pt1"
+          },
+          "effectiveDateTime": "2025",
+          "valueQuantity": {
+            "value": 131,
+            "unit": "mg/dL"
+          }
+        }
+      },
+      {
+        "resource": {
+          "resourceType": "Condition",
+          "id": "c1",
+          "clinicalStatus": {
+            "coding": [
+              {
+                "code": "active"
+              }
+            ]
+          },
+          "code": {
+            "text": "High blood pressure",
+            "coding": [
+              {
+                "system": "http://snomed.info/sct",
+                "code": "0c1",
+                "display": "High blood pressure"
+              }
+            ]
+          },
+          "subject": {
+            "reference": "Patient/pt1"
+          },
+          "onsetDateTime": "2023-06-01",
+          "encounter": {
+            "reference": "Encounter/e1"
+          }
+        }
+      },
+      {
+        "resource": {
+          "resourceType": "Condition",
+          "id": "c2",
+          "clinicalStatus": {
+            "coding": [
+              {
+                "code": "active"
+              }
+            ]
+          },
+          "code": {
+            "text": "Anxiety disorder",
+            "coding": [
+              {
+                "system": "http://snomed.info/sct",
+                "code": "0c2",
+                "display": "Anxiety disorder"
+              }
+            ]
+          },
+          "subject": {
+            "reference": "Patient/pt1"
+          },
+          "encounter": {
+            "reference": "Encounter/e2"
+          }
+        }
+      },
+      {
+        "resource": {
+          "resourceType": "MedicationRequest",
+          "id": "m1",
+          "status": "active",
+          "intent": "order",
+          "medicationReference": {
+            "reference": "Medication/med1",
+            "display": "lisinopril 10 mg tablet"
+          },
+          "subject": {
+            "reference": "Patient/pt1"
+          },
+          "authoredOn": "2025-03-02",
+          "requester": {
+            "reference": "Practitioner/p1",
+            "display": "Example Doctor, MD"
+          },
+          "encounter": {
+            "reference": "https://fhir.example/api/FHIR/R4/Encounter/e1"
+          },
+          "reasonReference": [
+            {
+              "reference": "Condition/c1",
+              "display": "High blood pressure"
+            }
+          ],
+          "dosageInstruction": [
+            {
+              "text": "Take 1 tablet daily"
+            }
+          ]
+        }
+      },
+      {
+        "resource": {
+          "resourceType": "MedicationRequest",
+          "id": "m2",
+          "status": "active",
+          "intent": "order",
+          "medicationReference": {
+            "display": "sertraline 50 mg tablet"
+          },
+          "subject": {
+            "reference": "Patient/pt1"
+          },
+          "authoredOn": "2025-05-10",
+          "encounter": {
+            "reference": "Encounter/e2"
+          },
+          "reasonReference": [
+            {
+              "display": "Anxiety disorder"
+            }
+          ],
+          "reasonCode": [
+            {
+              "text": "Anxiety disorder"
+            }
+          ],
+          "contained": [
+            {
+              "resourceType": "Condition",
+              "id": "x",
+              "code": {
+                "text": "Anxiety disorder"
+              }
+            }
+          ],
+          "supportingInformation": [
+            {
+              "reference": "#x"
+            }
+          ],
+          "dosageInstruction": [
+            {
+              "text": "Take 1 tablet every morning for anxiety disorder"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "normalized": {
+    "patientId": "pt1",
+    "allergies": [],
+    "immunizations": [],
+    "problems": ["High blood pressure", "Anxiety disorder"],
+    "labResults": [],
+    "medications": [
+      {
+        "name": "lisinopril 10 mg tablet",
+        "status": "active",
+        "authoredOn": "2025-03-02",
+        "requester": "Example Doctor, MD"
+      },
+      {
+        "name": "sertraline 50 mg tablet",
+        "status": "active",
+        "authoredOn": "2025-05-10",
+        "requester": null
+      }
+    ],
+    "encounters": [
+      {
+        "encounterId": "e1",
+        "status": "finished",
+        "classCode": "AMB",
+        "periodStart": "2025-03-02T09:00:00Z",
+        "periodEnd": "2025-03-02T09:00:00Z"
+      },
+      {
+        "encounterId": "e2",
+        "status": "finished",
+        "classCode": "AMB",
+        "periodStart": "2025-05-10T14:00:00Z",
+        "periodEnd": "2025-05-10T14:00:00Z"
+      }
+    ],
+    "documents": [],
+    "observations": [
+      {
+        "name": "Blood pressure",
+        "value": "122/78",
+        "unit": "mmHg",
+        "effectiveDate": "2025-03-02T09:10:00Z",
+        "status": "final"
+      },
+      {
+        "name": "Heart rate",
+        "value": "88",
+        "unit": "/min",
+        "effectiveDate": "2025-05-10T14:05:00Z",
+        "status": "final"
+      },
+      {
+        "name": "Hemoglobin A1c",
+        "value": "6.1",
+        "unit": "%",
+        "effectiveDate": "2024-11-20",
+        "status": "final"
+      },
+      {
+        "name": "LDL cholesterol",
+        "value": "131",
+        "unit": "mg/dL",
+        "effectiveDate": "2025",
+        "status": "final"
+      }
+    ]
+  },
+  "audit": {
+    "status": "passed",
+    "countChecks": [
+      {
+        "resourceType": "Observation",
+        "normalizedField": "observations",
+        "rawCount": 4,
+        "normalizedCount": 4,
+        "countsMatch": true
+      },
+      {
+        "resourceType": "Condition",
+        "normalizedField": "problems",
+        "rawCount": 2,
+        "normalizedCount": 2,
+        "countsMatch": true
+      },
+      {
+        "resourceType": "MedicationRequest",
+        "normalizedField": "medications",
+        "rawCount": 2,
+        "normalizedCount": 2,
+        "countsMatch": true
+      },
+      {
+        "resourceType": "Encounter",
+        "normalizedField": "encounters",
+        "rawCount": 2,
+        "normalizedCount": 2,
+        "countsMatch": true
+      },
+      {
+        "resourceType": "AllergyIntolerance",
+        "normalizedField": "allergies",
+        "rawCount": 0,
+        "normalizedCount": 0,
+        "countsMatch": true
+      },
+      {
+        "resourceType": "Immunization",
+        "normalizedField": "immunizations",
+        "rawCount": 0,
+        "normalizedCount": 0,
+        "countsMatch": true
+      },
+      {
+        "resourceType": "DiagnosticReport",
+        "normalizedField": "labResults",
+        "rawCount": 0,
+        "normalizedCount": 0,
+        "countsMatch": true
+      },
+      {
+        "resourceType": "DocumentReference",
+        "normalizedField": "documents",
+        "rawCount": 0,
+        "normalizedCount": 0,
+        "countsMatch": true
+      }
+    ],
+    "sourceIndex": [
+      {
+        "resourceType": "Observation",
+        "resourceId": "bp1",
+        "normalizedField": "observations",
+        "index": 0
+      },
+      {
+        "resourceType": "Observation",
+        "resourceId": "hr1",
+        "normalizedField": "observations",
+        "index": 1
+      },
+      {
+        "resourceType": "Observation",
+        "resourceId": "a1c",
+        "normalizedField": "observations",
+        "index": 2
+      },
+      {
+        "resourceType": "Observation",
+        "resourceId": "ldl",
+        "normalizedField": "observations",
+        "index": 3
+      },
+      {
+        "resourceType": "Condition",
+        "resourceId": "c1",
+        "normalizedField": "problems",
+        "index": 0
+      },
+      {
+        "resourceType": "Condition",
+        "resourceId": "c2",
+        "normalizedField": "problems",
+        "index": 1
+      },
+      {
+        "resourceType": "MedicationRequest",
+        "resourceId": "m1",
+        "normalizedField": "medications",
+        "index": 0
+      },
+      {
+        "resourceType": "MedicationRequest",
+        "resourceId": "m2",
+        "normalizedField": "medications",
+        "index": 1
+      },
+      {
+        "resourceType": "Encounter",
+        "resourceId": "e1",
+        "normalizedField": "encounters",
+        "index": 0
+      },
+      {
+        "resourceType": "Encounter",
+        "resourceId": "e2",
+        "normalizedField": "encounters",
+        "index": 1
+      }
+    ],
+    "mismatches": [],
+    "warnings": [],
+    "coverage": "Counts for all mapped resource types; selected values for Patient, Observation, Condition, MedicationRequest, and Encounter.",
+    "limitations": [
+      "Patient demographics remain in the raw Bundle.",
+      "The normalized summary omits many FHIR fields; retain the raw Bundle.",
+      "This audit does not validate clinical meaning or FHIR profiles."
+    ]
+  },
+  "outcomes": [],
+  "imported_at": 1766000000,
+  "coverage_note": "Synthetic data.",
+  "records": [
+    {
+      "id": "87144a73386f4cf4d35c2a42",
+      "category": "encounters",
+      "name": "Office visit",
+      "value": "Ended 2025-03-02T09:00:00Z",
+      "unit": null,
+      "date": "2025-03-02T09:00:00Z",
+      "status": "finished",
+      "source": "Epic Sandbox"
+    },
+    {
+      "id": "4d2800bb27f841bd30c8e4db",
+      "category": "encounters",
+      "name": "Therapy session",
+      "value": "Ended 2025-05-10T14:00:00Z",
+      "unit": null,
+      "date": "2025-05-10T14:00:00Z",
+      "status": "finished",
+      "source": "Epic Sandbox"
+    },
+    {
+      "id": "3223aa8c4642e2ebb8c60c67",
+      "category": "vital-signs",
+      "name": "Blood pressure",
+      "value": "122/78",
+      "unit": "mmHg",
+      "date": "2025-03-02T09:10:00Z",
+      "status": "final",
+      "source": "Epic Sandbox"
+    },
+    {
+      "id": "45f82e3ce72ab65d27ff1401",
+      "category": "vital-signs",
+      "name": "Heart rate",
+      "value": "88",
+      "unit": "/min",
+      "date": "2025-05-10T14:05:00Z",
+      "status": "final",
+      "source": "Epic Sandbox"
+    },
+    {
+      "id": "f4c519ad781bf489179e118d",
+      "category": "laboratory",
+      "name": "Hemoglobin A1c",
+      "value": "6.1",
+      "unit": "%",
+      "date": "2024-11-20",
+      "status": "final",
+      "source": "Epic Sandbox"
+    },
+    {
+      "id": "92adb9064c906ba17d33b271",
+      "category": "laboratory",
+      "name": "LDL cholesterol",
+      "value": "131",
+      "unit": "mg/dL",
+      "date": "2025",
+      "status": "final",
+      "source": "Epic Sandbox"
+    },
+    {
+      "id": "7cfe200d43d34d1e0b34444f",
+      "category": "conditions",
+      "name": "High blood pressure",
+      "value": null,
+      "unit": null,
+      "date": "2023-06-01",
+      "status": "active",
+      "source": "Epic Sandbox"
+    },
+    {
+      "id": "69013f67612c48195c1a7747",
+      "category": "conditions",
+      "name": "Anxiety disorder",
+      "value": null,
+      "unit": null,
+      "date": null,
+      "status": "active",
+      "source": "Epic Sandbox"
+    },
+    {
+      "id": "d94689df412e5adc8f6ce32f",
+      "category": "medications",
+      "name": "lisinopril 10 mg tablet",
+      "value": "Take 1 tablet daily",
+      "unit": null,
+      "date": "2025-03-02",
+      "status": "active",
+      "source": "Epic Sandbox"
+    },
+    {
+      "id": "72fc447e0d01addec15642c7",
+      "category": "medications",
+      "name": "sertraline 50 mg tablet",
+      "value": "Take 1 tablet every morning for anxiety disorder",
+      "unit": null,
+      "date": "2025-05-10",
+      "status": "active",
+      "source": "Epic Sandbox"
+    }
+  ]
+}
