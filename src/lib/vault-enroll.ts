@@ -33,6 +33,9 @@ export async function enrollUnlockedVault(demoUser = "patient"): Promise<Enrolle
     body: JSON.stringify({
       evmAddress,
       x25519PublicKeyB64,
+      ...(session.contents.keyRotations?.length
+        ? { keyRotations: session.contents.keyRotations }
+        : {}),
     }),
   });
 

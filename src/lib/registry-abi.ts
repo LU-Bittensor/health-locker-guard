@@ -71,6 +71,16 @@ export const accessRegistryAbi = [
   },
   {
     type: "function",
+    name: "commitments",
+    stateMutability: "view",
+    inputs: [
+      { name: "resourceId", type: "bytes32" },
+      { name: "grantee", type: "address" },
+    ],
+    outputs: [{ name: "", type: "bytes32" }],
+  },
+  {
+    type: "function",
     name: "resources",
     stateMutability: "view",
     inputs: [{ name: "resourceId", type: "bytes32" }],

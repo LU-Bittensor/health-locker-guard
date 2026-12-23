@@ -5,9 +5,13 @@ import {
   unwrapDocumentKey,
   wrapDocumentKey,
   confirmDocumentIdentity,
+  rewrapEnvelopes,
+  senderKey,
   bytes,
   type EncryptionInfo,
+  type KeyEnvelope,
 } from "@/lib/document-crypto";
+import type { KeyRotation } from "@/lib/vault-keys";
 import { supabase } from "@/integrations/supabase/client";
 
 // Never include fixture authentication in a production build.
@@ -19,6 +23,8 @@ export type GrantUser = {
   name: string;
   wallet: string;
   x25519PublicKeyB64?: string | null;
+  /** Wallet-signed history of encryption-key changes, oldest first. */
+  keyRotations?: KeyRotation[];
 };
 
 export type GrantRecord = {
@@ -183,6 +189,7 @@ export async function shareDocumentKey(recordId: string, recipient: GrantUser, d
     recipient.id,
     recipient.wallet,
     recipient.x25519PublicKeyB64,
+    recipient.keyRotations,
   );
   const key = await unwrapDocumentKey(info, session);
   try {
@@ -202,6 +209,39 @@ export async function shareDocumentKey(recordId: string, recipient: GrantUser, d
   }
 }
 
+/** Move every owned document key, and each share of it, to the vault's current key.
+ * Safe to repeat: documents that are already done are skipped. Files are not re-uploaded. */
+export async function rewrapOwnedDocuments(
+  demoUser = "patient",
+  onProgress?: (done: number, total: number) => void,
+): Promise<{ total: number; failed: string[] }> {
+  const session = await documentVault();
+  const current = session.contents.x25519PublicKeyB64;
+  const records = (await listOwnedRecords(demoUser)).filter((record) => record.client_encrypted);
+  const failed: string[] = [];
+  for (const [index, record] of records.entries()) {
+    onProgress?.(index, records.length);
+    const path = `/records/${encodeURIComponent(record.id)}/envelopes`;
+    try {
+      const saved = await grantRequest<EncryptionInfo & { shares: KeyEnvelope[] }>(path, demoUser);
+      if (saved.manifest.record_id !== record.id) throw new Error("Document identity mismatch.");
+      const isCurrent = (envelope: KeyEnvelope) => senderKey(saved.manifest, envelope) === current;
+      if (isCurrent(saved.envelope) && saved.shares.every(isCurrent)) continue;
+      const next = await rewrapEnvelopes(saved, saved.shares, session);
+      await grantRequest(path, demoUser, { method: "POST", body: JSON.stringify(next) });
+    } catch {
+      failed.push(record.name);
+    }
+  }
+  onProgress?.(records.length, records.length);
+  return { total: records.length, failed };
+}
+
+/** Keys the owner has replaced, which older on-chain grants may still name. */
+export function previousKeys(user: GrantUser | undefined): string[] {
+  return (user?.keyRotations ?? []).map((rotation) => rotation.previous_public_key);
+}
+
 export async function viewDocument(
   id: string,
   demoUser: string,
@@ -211,6 +251,7 @@ export async function viewDocument(
   const download = typeof opts === "boolean" ? opts : Boolean(opts.download);
   const ownerIdOpt = typeof opts === "boolean" ? undefined : opts.ownerId;
   const { registryConfigured, proveSharedOpenAccess } = await import("@/lib/registry-wallet");
+  let users: GrantUser[] | null = null;
 
   // Grantee opens: prove on-chain BEFORE fetching encryption/bytes. Never load a
   // shared file without AccessGranted (requestChallenge + verifyAccess).
@@ -224,8 +265,9 @@ export async function viewDocument(
       ownerId = meta.owner_id;
     }
     if (ownerId && ownerId !== session.userId) {
-      const users = await grantRequest<GrantUser[]>("/users", demoUser, { signal });
-      const ownerX25519 = users.find((user) => user.id === ownerId)?.x25519PublicKeyB64;
+      users = await grantRequest<GrantUser[]>("/users", demoUser, { signal });
+      const owner = users.find((user) => user.id === ownerId);
+      const ownerX25519 = owner?.x25519PublicKeyB64;
       if (!ownerX25519) {
         throw new Error(
           "Owner encryption public key is unknown; cannot prove access when opening this shared file.",
@@ -235,6 +277,7 @@ export async function viewDocument(
       const result = await proveSharedOpenAccess({
         recordId: id,
         ownerX25519PublicKeyB64: ownerX25519,
+        ownerPreviousKeys: previousKeys(owner),
       });
       if (!result.granted) {
         throw new Error("On-chain access proof failed — no active grant for this shared file.");
@@ -251,11 +294,14 @@ export async function viewDocument(
   if (session && info.client_encrypted) {
     if (info.manifest.record_id !== id) throw new Error("Document identity mismatch.");
     if (info.manifest.owner_id !== session.userId) {
+      users ??= await grantRequest<GrantUser[]>("/users", demoUser, { signal });
       await confirmDocumentIdentity(
         session.userId,
         info.manifest.owner_id,
         info.manifest.owner_wallet,
-        info.manifest.owner_public_key,
+        senderKey(info.manifest, info.envelope),
+        users.find((user) => user.id === info.manifest.owner_id)?.keyRotations,
+        "open",
       );
     }
   }

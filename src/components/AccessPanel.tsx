@@ -7,6 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { DocumentViewer } from "@/components/DocumentDialogs";
 import {
   grantRequest,
+  previousKeys,
   shareDocumentKey,
   localGrantDemo,
   type AccessGrant,
@@ -325,6 +326,7 @@ function AccountGrants({
       const result = await proveSharedOpenAccess({
         recordId: grant.record_ids[0],
         ownerX25519PublicKeyB64: ownerX25519,
+        ownerPreviousKeys: previousKeys(users.find((user) => user.id === grant.owner_id)),
         grantee: (me?.wallet || session.contents.evmAddress) as Address,
       });
       if (mounted.current)

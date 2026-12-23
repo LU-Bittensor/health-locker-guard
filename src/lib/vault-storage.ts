@@ -23,9 +23,37 @@ export async function fetchVaultStatus(demoUser = DEMO_PLACEHOLDER): Promise<Vau
   return grantRequest<VaultStatus>("/vault/status", demoUser);
 }
 
-export async function uploadVaultBlob(blob: VaultBlob, demoUser = DEMO_PLACEHOLDER): Promise<void> {
+async function sha256(text: string): Promise<string> {
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(hash), (n) => n.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Save the vault only if the stored copy is still `replaces` (null: none exists yet).
+ * Another device may have changed it, and overwriting that copy would lose its keys.
+ * Returns the revision of the saved copy.
+ */
+export async function uploadVaultBlob(
+  blob: VaultBlob,
+  replaces: string | null,
+  demoUser = DEMO_PLACEHOLDER,
+): Promise<string> {
+  const text = JSON.stringify(blob);
+  const revision = await sha256(text);
+  try {
+    await putVault(text, replaces, demoUser);
+  } catch (error) {
+    // The save may have succeeded even though its response was lost.
+    const stored = await downloadVault(demoUser).catch(() => null);
+    if (stored?.revision !== revision) throw error;
+  }
+  return revision;
+}
+
+async function putVault(text: string, replaces: string | null, demoUser: string): Promise<void> {
   const presign = await grantRequest<PresignResponse>("/vault/presign-put", demoUser, {
     method: "POST",
+    body: JSON.stringify({ expected_sha256: replaces }),
   });
   const response = await fetch(presign.url, {
     method: "PUT",
@@ -33,14 +61,20 @@ export async function uploadVaultBlob(blob: VaultBlob, demoUser = DEMO_PLACEHOLD
       "Content-Type": "application/json",
       ...(presign.headers || {}),
     },
-    body: JSON.stringify(blob),
+    body: text,
   });
   if (!response.ok) {
-    throw new Error("Failed to upload encrypted vault to storage.");
+    const body = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new Error(
+      (response.status === 409 && body.error) || "Failed to upload encrypted vault to storage.",
+    );
   }
 }
 
-export async function downloadVaultBlob(demoUser = DEMO_PLACEHOLDER): Promise<VaultBlob> {
+/** The stored vault and the revision to pass to `uploadVaultBlob` when replacing it. */
+export async function downloadVault(
+  demoUser = DEMO_PLACEHOLDER,
+): Promise<{ blob: VaultBlob; revision: string }> {
   const status = await fetchVaultStatus(demoUser);
   if (!status.exists) {
     throw new Error("No vault keystore found for this account.");
@@ -55,9 +89,10 @@ export async function downloadVaultBlob(demoUser = DEMO_PLACEHOLDER): Promise<Va
   if (!response.ok) {
     throw new Error("Failed to download encrypted vault from storage.");
   }
-  const body: unknown = await response.json();
+  const text = await response.text();
+  const body: unknown = JSON.parse(text);
   if (!isVaultBlob(body)) {
     throw new Error("Downloaded vault blob is invalid.");
   }
-  return body;
+  return { blob: body, revision: await sha256(text) };
 }
