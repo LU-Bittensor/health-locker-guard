@@ -12,12 +12,16 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AccessRouteImport } from './routes/access'
 import { Route as ExternalImportRouteImport } from './routes/external-import'
+import { Route as LocationsRouteImport } from './routes/locations'
 import { Route as ProviderRouteImport } from './routes/provider'
 import { Route as RecordsRouteImport } from './routes/records'
 import { Route as SigninRouteImport } from './routes/signin'
 import { Route as ExternalImportCallbackRouteImport } from './routes/external-import_.callback'
 import { Route as ProviderIndexRouteImport } from './routes/provider.index'
 import { Route as ProviderPatientIdRouteImport } from './routes/provider.$patientId'
+import { Route as ViewsIndexRouteImport } from './routes/views.index'
+import { Route as ViewsViewIdRouteImport } from './routes/views.$viewId'
+import { Route as ViewsNewRouteImport } from './routes/views.new'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -32,6 +36,11 @@ const AccessRoute = AccessRouteImport.update({
 const ExternalImportRoute = ExternalImportRouteImport.update({
   id: '/external-import',
   path: '/external-import',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LocationsRoute = LocationsRouteImport.update({
+  id: '/locations',
+  path: '/locations',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ProviderRoute = ProviderRouteImport.update({
@@ -64,39 +73,66 @@ const ProviderPatientIdRoute = ProviderPatientIdRouteImport.update({
   path: '/$patientId',
   getParentRoute: () => ProviderRoute,
 } as any)
+const ViewsIndexRoute = ViewsIndexRouteImport.update({
+  id: '/views/',
+  path: '/views/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ViewsViewIdRoute = ViewsViewIdRouteImport.update({
+  id: '/views/$viewId',
+  path: '/views/$viewId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ViewsNewRoute = ViewsNewRouteImport.update({
+  id: '/views/new',
+  path: '/views/new',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/access': typeof AccessRoute
   '/external-import': typeof ExternalImportRoute
+  '/locations': typeof LocationsRoute
   '/provider': typeof ProviderRouteWithChildren
   '/records': typeof RecordsRoute
   '/signin': typeof SigninRoute
   '/external-import/callback': typeof ExternalImportCallbackRoute
   '/provider/$patientId': typeof ProviderPatientIdRoute
+  '/views/$viewId': typeof ViewsViewIdRoute
+  '/views/new': typeof ViewsNewRoute
   '/provider/': typeof ProviderIndexRoute
+  '/views/': typeof ViewsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/access': typeof AccessRoute
   '/external-import': typeof ExternalImportRoute
+  '/locations': typeof LocationsRoute
   '/records': typeof RecordsRoute
   '/signin': typeof SigninRoute
   '/external-import/callback': typeof ExternalImportCallbackRoute
   '/provider/$patientId': typeof ProviderPatientIdRoute
+  '/views/$viewId': typeof ViewsViewIdRoute
+  '/views/new': typeof ViewsNewRoute
   '/provider': typeof ProviderIndexRoute
+  '/views': typeof ViewsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/access': typeof AccessRoute
   '/external-import': typeof ExternalImportRoute
+  '/locations': typeof LocationsRoute
   '/provider': typeof ProviderRouteWithChildren
   '/records': typeof RecordsRoute
   '/signin': typeof SigninRoute
   '/external-import_/callback': typeof ExternalImportCallbackRoute
   '/provider/$patientId': typeof ProviderPatientIdRoute
+  '/views/$viewId': typeof ViewsViewIdRoute
+  '/views/new': typeof ViewsNewRoute
   '/provider/': typeof ProviderIndexRoute
+  '/views/': typeof ViewsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -104,43 +140,59 @@ export interface FileRouteTypes {
     | '/'
     | '/access'
     | '/external-import'
+    | '/locations'
     | '/provider'
     | '/records'
     | '/signin'
     | '/external-import/callback'
     | '/provider/$patientId'
+    | '/views/$viewId'
+    | '/views/new'
     | '/provider/'
+    | '/views/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/access'
     | '/external-import'
+    | '/locations'
     | '/records'
     | '/signin'
     | '/external-import/callback'
     | '/provider/$patientId'
+    | '/views/$viewId'
+    | '/views/new'
     | '/provider'
+    | '/views'
   id:
     | '__root__'
     | '/'
     | '/access'
     | '/external-import'
+    | '/locations'
     | '/provider'
     | '/records'
     | '/signin'
     | '/external-import_/callback'
     | '/provider/$patientId'
+    | '/views/$viewId'
+    | '/views/new'
     | '/provider/'
+    | '/views/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AccessRoute: typeof AccessRoute
   ExternalImportRoute: typeof ExternalImportRoute
+  LocationsRoute: typeof LocationsRoute
   ProviderRoute: typeof ProviderRouteWithChildren
   RecordsRoute: typeof RecordsRoute
   SigninRoute: typeof SigninRoute
   ExternalImportCallbackRoute: typeof ExternalImportCallbackRoute
+  ViewsViewIdRoute: typeof ViewsViewIdRoute
+  ViewsNewRoute: typeof ViewsNewRoute
+  ViewsIndexRoute: typeof ViewsIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -164,6 +216,13 @@ declare module '@tanstack/react-router' {
       path: '/external-import'
       fullPath: '/external-import'
       preLoaderRoute: typeof ExternalImportRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/locations': {
+      id: '/locations'
+      path: '/locations'
+      fullPath: '/locations'
+      preLoaderRoute: typeof LocationsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/provider': {
@@ -208,6 +267,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProviderPatientIdRouteImport
       parentRoute: typeof ProviderRoute
     }
+    '/views/': {
+      id: '/views/'
+      path: '/views'
+      fullPath: '/views/'
+      preLoaderRoute: typeof ViewsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/views/$viewId': {
+      id: '/views/$viewId'
+      path: '/views/$viewId'
+      fullPath: '/views/$viewId'
+      preLoaderRoute: typeof ViewsViewIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/views/new': {
+      id: '/views/new'
+      path: '/views/new'
+      fullPath: '/views/new'
+      preLoaderRoute: typeof ViewsNewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -229,10 +309,14 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AccessRoute: AccessRoute,
   ExternalImportRoute: ExternalImportRoute,
+  LocationsRoute: LocationsRoute,
   ProviderRoute: ProviderRouteWithChildren,
   RecordsRoute: RecordsRoute,
   SigninRoute: SigninRoute,
   ExternalImportCallbackRoute: ExternalImportCallbackRoute,
+  ViewsViewIdRoute: ViewsViewIdRoute,
+  ViewsNewRoute: ViewsNewRoute,
+  ViewsIndexRoute: ViewsIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

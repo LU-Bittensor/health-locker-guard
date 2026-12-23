@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { DocumentViewer, UploadDocumentDialog } from "@/components/DocumentDialogs";
 import { fetchRole } from "@/lib/vault-data";
 import { VaultLayout } from "@/components/VaultLayout";
+import { listRecordViews } from "@/lib/record-views";
 import { useDemoAccount } from "@/lib/demo-account";
 import { supabase } from "@/integrations/supabase/client";
 import { filterRecords, recordPage, type RecordFilters } from "@/lib/record-filters";
@@ -78,6 +79,7 @@ function Records({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [sharedHint, setSharedHint] = useState("");
+  const [viewCount, setViewCount] = useState(0);
   const [uploadsConfigured, setUploadsConfigured] = useState(true);
   const [clientEncryption, setClientEncryption] = useState(true);
   const [storageBackend, setStorageBackend] = useState("");
@@ -113,6 +115,9 @@ function Records({
           document_storage_backend?: string;
         }>("/health", demoUser),
       ]);
+      // Temporary views open on their own page, so keep them out of this list.
+      const views = localGrantDemo ? [] : await listRecordViews().catch(() => []);
+      const viewIds = new Set(views.map((view) => view.id));
       const visible = new Map<string, VisibleRecord>();
       if (!sharedOnly)
         for (const record of owned) {
@@ -156,7 +161,7 @@ function Records({
               const already = [...visible.values()].some(
                 (row) => !row.owned && (row.id === recordId || row.id === item.recordId),
               );
-              if (already) continue;
+              if (already || viewIds.has(recordId)) continue;
               if (ownerId && item.owner.toLowerCase() !== ownerId.toLowerCase()) continue;
               let meta: GrantRecord | null = null;
               if (item.recordId) {
@@ -194,6 +199,14 @@ function Records({
 
       if (!cancelled) {
         setRecords([...visible.values()]);
+        setViewCount(
+          views.filter(
+            (view) =>
+              view.recipient_id === account.id &&
+              view.status === "active" &&
+              (!ownerId || view.owner_id === ownerId),
+          ).length,
+        );
         setCanUpload(role === "patient" && health.document_uploads_configured !== false);
         setUploadsConfigured(health.document_uploads_configured !== false);
         setClientEncryption(health.client_encryption !== false);
@@ -316,6 +329,16 @@ function Records({
           </Link>
         </div>
       </div>
+      {viewCount > 0 && (
+        <Link
+          to="/views"
+          className="block rounded-xl border border-aurora/40 bg-surface/70 px-5 py-4 text-sm text-aurora"
+        >
+          {viewCount === 1
+            ? "A patient has shared a temporary view with you. Open it"
+            : `Patients have shared ${viewCount} temporary views with you. Open them`}
+        </Link>
+      )}
       <section
         aria-label="All saved records"
         className="overflow-hidden rounded-xl border border-line/70 bg-surface/70"

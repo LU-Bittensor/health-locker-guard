@@ -31,7 +31,7 @@ export function VaultLayout({ children }: { children: ReactNode }) {
             <Link to="/records" className="text-lg font-semibold tracking-tight">
               Medilink
             </Link>
-            <nav aria-label="Main navigation" className="flex gap-2 text-sm">
+            <nav aria-label="Main navigation" className="flex flex-wrap gap-2 text-sm">
               <Link
                 to="/records"
                 activeOptions={{ exact: true }}
@@ -49,6 +49,26 @@ export function VaultLayout({ children }: { children: ReactNode }) {
               >
                 Access ledger
               </Link>
+              {!localGrantDemo && (
+                <>
+                  <Link
+                    to="/views"
+                    className="rounded-md px-3 py-2"
+                    activeProps={{ className: "bg-surface2 text-aurora" }}
+                    inactiveProps={{ className: "text-mut hover:text-tx" }}
+                  >
+                    Shared views
+                  </Link>
+                  <Link
+                    to="/locations"
+                    className="rounded-md px-3 py-2"
+                    activeProps={{ className: "bg-surface2 text-aurora" }}
+                    inactiveProps={{ className: "text-mut hover:text-tx" }}
+                  >
+                    Where your records are
+                  </Link>
+                </>
+              )}
               {!localGrantDemo && (
                 <Link to="/external-import" className="rounded-md px-3 py-2 text-mut hover:text-tx">
                   Import records
