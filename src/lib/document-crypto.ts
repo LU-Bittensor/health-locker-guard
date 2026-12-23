@@ -4,6 +4,7 @@
 import { x25519 } from "@noble/curves/ed25519.js";
 import { privateKeyToAccount } from "viem/accounts";
 import { verifyMessage, type Hex } from "viem";
+import { privateKeyFor, verifyRotations, type KeyRotation } from "./vault-keys";
 import type { VaultSession } from "./vault-session";
 
 export type Manifest = {
@@ -21,6 +22,10 @@ export type KeyEnvelope = {
   recipient_public_key: string;
   wrapped_key: string;
   signature: Hex;
+  /** Set when the owner's key was rotated after the document was encrypted. The manifest keeps
+   * the original owner key because the ciphertext is bound to it. */
+  version?: 2;
+  sender_public_key?: string;
 };
 export type EncryptionInfo = { manifest: Manifest; envelope: KeyEnvelope };
 export const bytes = (a: Uint8Array): Uint8Array<ArrayBuffer> => new Uint8Array(a);
@@ -45,12 +50,33 @@ function core(m: Manifest) {
 function context(m: Manifest, recipient: string, publicKey: string) {
   return JSON.stringify([...core(m), m.ciphertext_sha256, recipient, publicKey]);
 }
+/** The owner key that wrapped this envelope. */
+export function senderKey(m: Manifest, e: Omit<KeyEnvelope, "signature">): string {
+  if (e.version === undefined) return m.owner_public_key;
+  if (e.version !== 2 || !e.sender_public_key)
+    throw new Error("Unsupported document key envelope.");
+  return e.sender_public_key;
+}
 export function envelopeMessage(m: Manifest, e: Omit<KeyEnvelope, "signature">): string {
+  if (e.version !== undefined)
+    return JSON.stringify([
+      "medilink-document-envelope-v2",
+      context(m, e.recipient_id, e.recipient_public_key),
+      senderKey(m, e),
+      e.wrapped_key,
+    ]);
   return JSON.stringify([
     "medilink-document-envelope-v1",
     context(m, e.recipient_id, e.recipient_public_key),
     e.wrapped_key,
   ]);
+}
+/** Binds a wrapped key to its document, recipient and, after a rotation, the owner's new key. */
+function wrapContext(m: Manifest, e: Omit<KeyEnvelope, "signature" | "wrapped_key">) {
+  const base = context(m, e.recipient_id, e.recipient_public_key);
+  return e.version === undefined
+    ? base
+    : JSON.stringify(["medilink-document-wrap-v2", base, e.sender_public_key]);
 }
 async function aes(key: Uint8Array, data: Uint8Array, aad: string, decrypt = false) {
   const k = await crypto.subtle.importKey("raw", bytes(key), "AES-GCM", false, [
@@ -117,18 +143,22 @@ export async function wrapDocumentKey(
   validateVault(session);
   if (
     manifest.owner_id !== session.userId ||
-    manifest.owner_public_key !== session.contents.x25519PublicKeyB64 ||
+    !privateKeyFor(session.contents, manifest.owner_public_key) ||
     manifest.owner_wallet.toLowerCase() !== session.contents.evmAddress.toLowerCase()
   )
     throw new Error("Only the document's original vault can share its key.");
-  const info = context(manifest, recipientId, recipientPublic);
+  const current = session.contents.x25519PublicKeyB64;
+  const header = {
+    recipient_id: recipientId,
+    recipient_public_key: recipientPublic,
+    ...(manifest.owner_public_key === current
+      ? {}
+      : { version: 2 as const, sender_public_key: current }),
+  };
+  const info = wrapContext(manifest, header);
   const wrapping = await wrappingKey(session.contents.x25519PrivateKeyB64, recipientPublic, info);
   try {
-    const envelope = {
-      recipient_id: recipientId,
-      recipient_public_key: recipientPublic,
-      wrapped_key: b64(await aes(wrapping, key, info)),
-    };
+    const envelope = { ...header, wrapped_key: b64(await aes(wrapping, key, info)) };
     const account = privateKeyToAccount(session.contents.evmPrivateKeyHex as Hex);
     return {
       ...envelope,
@@ -141,10 +171,16 @@ export async function wrapDocumentKey(
 export async function unwrapDocumentKey(info: EncryptionInfo, session: VaultSession) {
   validateVault(session);
   const { manifest: m, envelope: e } = info;
+  const sender = senderKey(m, e);
+  const privateKey = privateKeyFor(session.contents, e.recipient_public_key);
+  if (e.recipient_id === session.userId && !privateKey)
+    throw new Error(
+      "This document uses a vault key this device does not have. Sign out and unlock your vault again.",
+    );
   if (
     m.version !== 1 ||
     e.recipient_id !== session.userId ||
-    e.recipient_public_key !== session.contents.x25519PublicKeyB64 ||
+    !privateKey ||
     !(await verifyMessage({
       address: m.owner_wallet as Hex,
       message: envelopeMessage(m, e),
@@ -155,12 +191,12 @@ export async function unwrapDocumentKey(info: EncryptionInfo, session: VaultSess
   }
   if (
     m.owner_id === session.userId &&
-    (m.owner_public_key !== session.contents.x25519PublicKeyB64 ||
+    (!privateKeyFor(session.contents, sender) ||
       m.owner_wallet.toLowerCase() !== session.contents.evmAddress.toLowerCase())
   )
     throw new Error("This document belongs to a different vault key.");
-  const ctx = context(m, e.recipient_id, e.recipient_public_key);
-  const wrapping = await wrappingKey(session.contents.x25519PrivateKeyB64, m.owner_public_key, ctx);
+  const ctx = wrapContext(m, e);
+  const wrapping = await wrappingKey(privateKey, sender, ctx);
   try {
     const key = await aes(wrapping, unb64(e.wrapped_key), ctx, true);
     if (key.length !== 32) throw new Error("Invalid document key.");
@@ -220,19 +256,73 @@ export async function decryptDocument(
   }
 }
 
+/** Move an owned document's key, and every share of it, to the vault's current key.
+ * Each recipient's key comes from the share the owner already signed, so this never
+ * trusts a recipient key supplied by the server.
+ */
+export async function rewrapEnvelopes(
+  info: EncryptionInfo,
+  shares: KeyEnvelope[],
+  session: VaultSession,
+): Promise<{ envelope: KeyEnvelope; shares: KeyEnvelope[] }> {
+  const { manifest } = info;
+  const key = await unwrapDocumentKey(info, session);
+  try {
+    const wrap = (recipient: string, publicKey: string) =>
+      wrapDocumentKey(key, manifest, session, recipient, publicKey);
+    const rewrapped: KeyEnvelope[] = [];
+    for (const share of shares) {
+      const genuine = await verifyMessage({
+        address: session.contents.evmAddress as Hex,
+        message: envelopeMessage(manifest, share),
+        signature: share.signature,
+      });
+      if (!genuine) throw new Error("A saved share of this document was not signed by this vault.");
+      rewrapped.push(await wrap(share.recipient_id, share.recipient_public_key));
+    }
+    return {
+      envelope: await wrap(session.userId, session.contents.x25519PublicKeyB64),
+      shares: rewrapped,
+    };
+  } finally {
+    key.fill(0);
+  }
+}
+
 /** Explicit first-contact pinning. Compare fingerprint via a separate trusted channel.
- * A changed binding is never silently accepted. Pins are local to this browser.
+ * A changed key is accepted only when the pinned wallet signed the rotation that led to it.
+ * Sharing requires the newest key; opening also accepts an older one, because files sent
+ * before a rotation still carry it. Pins are local to this browser.
  */
 export async function confirmDocumentIdentity(
   viewer: string,
   user: string,
   wallet: string,
   publicKey: string,
+  rotations: KeyRotation[] = [],
+  purpose: "share" | "open" = "share",
 ) {
-  const fingerprint = await identityFingerprint(user, wallet, publicKey);
+  const chain = await verifyRotations(user, wallet, rotations);
+  const position = chain.indexOf(publicKey);
+  const newest = chain[chain.length - 1];
+  if (purpose === "share" && newest !== undefined && newest !== publicKey)
+    throw new Error("This account has a newer encryption key. Refresh and try again.");
+  // Show and save the newest key: it is the one the other person sees on their screen.
+  const fingerprint = await identityFingerprint(
+    user,
+    wallet,
+    position >= 0 && newest !== undefined ? newest : publicKey,
+  );
   const pinKey = `medilink-document-identity-v1:${viewer}:${user}`;
   const saved = localStorage.getItem(pinKey);
   if (saved === fingerprint) return;
+  if (saved && position >= 0) {
+    for (const key of chain) {
+      if ((await identityFingerprint(user, wallet, key)) !== saved) continue;
+      localStorage.setItem(pinKey, fingerprint);
+      return;
+    }
+  }
   if (saved)
     throw new Error(
       "This account's encryption identity changed. Verify it out of band before resetting its saved identity pin.",

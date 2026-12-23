@@ -263,6 +263,23 @@ export async function proveAccessOnChain(params: {
 }
 
 /**
+ * The commitment for this grant. It names the owner's encryption key at the time of the
+ * grant, so after a key rotation the owner's earlier keys must be tried as well.
+ */
+export function matchCommitment(params: {
+  ownerKeys: string[];
+  grantee: Address;
+  resourceId: Hex;
+  onChain: Hex;
+}): Hex | null {
+  for (const ownerX25519PublicKeyB64 of params.ownerKeys) {
+    const commitment = interimCommitment({ ...params, ownerX25519PublicKeyB64 });
+    if (commitment.toLowerCase() === params.onChain.toLowerCase()) return commitment;
+  }
+  return null;
+}
+
+/**
  * Grantee prove path used when opening a shared file.
  * Builds the same interim commitment as grant time, then requestChallenge + tryAccess
  * so AccessRegistry always emits AccessGranted or AccessDenied.
@@ -270,6 +287,8 @@ export async function proveAccessOnChain(params: {
 export async function proveSharedOpenAccess(params: {
   recordId: string;
   ownerX25519PublicKeyB64: string;
+  /** Keys the owner has since replaced. Grants made before a rotation still use them. */
+  ownerPreviousKeys?: string[];
   grantee?: Address;
 }): Promise<{ challengeTx: Hex; verifyTx: Hex; granted: boolean }> {
   const session = getVaultSession();
@@ -278,11 +297,22 @@ export async function proveSharedOpenAccess(params: {
   }
   const grantee = (params.grantee || (session.contents.evmAddress as Address)) as Address;
   const resourceId = resourceIdFromRecord(params.recordId);
-  const commitment = interimCommitment({
+  let commitment = interimCommitment({
     ownerX25519PublicKeyB64: params.ownerX25519PublicKeyB64,
     grantee,
     resourceId,
   });
+  if (params.ownerPreviousKeys?.length) {
+    const onChain = await publicClientOnly().readContract({
+      address: await resolveRegistryAddress(),
+      abi: accessRegistryAbi,
+      functionName: "commitments",
+      args: [resourceId, grantee],
+    });
+    const ownerKeys = [params.ownerX25519PublicKeyB64, ...params.ownerPreviousKeys];
+    // With no match the proof below is denied on-chain, which keeps the attempt auditable.
+    commitment = matchCommitment({ ownerKeys, grantee, resourceId, onChain }) ?? commitment;
+  }
   return proveAccessOnChain({ recordId: params.recordId, commitment });
 }
 
