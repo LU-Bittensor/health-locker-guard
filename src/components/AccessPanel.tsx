@@ -20,12 +20,9 @@ import { enrollUnlockedVault } from "@/lib/vault-enroll";
 import { getVaultSession } from "@/lib/vault-session";
 import { isWalletRegistryGrant, sharingMode } from "@/lib/sharing-mode";
 import {
-  grantAccessOnChain,
-  interimCommitment,
-  registerResource,
+  grantRecordOnChain,
   registryConfigured,
   revokeAccessOnChain,
-  resourceIdFromRecord,
 } from "@/lib/registry-wallet";
 
 const field = "w-full rounded-md border border-line bg-surface2 px-2.5 py-2 text-[12px] text-tx";
@@ -207,19 +204,10 @@ function AccountGrants({
       if (!ownerX25519) throw new Error("Owner vault X25519 public key is missing.");
       for (const record of selected) {
         await shareDocumentKey(record.id, granteeUser, demoUser);
-        const dataCid = `medilink:record:${record.id}`;
-        await registerResource({ recordId: record.id, dataCid });
-        const resourceId = resourceIdFromRecord(record.id);
-        // Opaque ACL commitment from vault X25519; document key wrap stays off-chain.
-        const commitment = interimCommitment({
-          ownerX25519PublicKeyB64: ownerX25519,
-          grantee: granteeUser.wallet as Address,
-          resourceId,
-        });
-        lastTx = await grantAccessOnChain({
+        lastTx = await grantRecordOnChain({
           recordId: record.id,
           grantee: granteeUser.wallet as Address,
-          commitment,
+          ownerX25519PublicKeyB64: ownerX25519,
         });
       }
       // Dual-write so Shared can open bytes; registry remains source of ACL.

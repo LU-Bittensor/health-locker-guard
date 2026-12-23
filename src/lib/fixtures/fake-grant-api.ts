@@ -12,6 +12,7 @@ type Doc = {
   data: ArrayBuffer;
   shares: Map<string, KeyEnvelope>;
   granted: Set<string>;
+  view?: { recipient_id: string; created_at: string; expires_at: string };
 };
 const STALE =
   "This vault key was replaced on another device. Sign out, then unlock your vault again.";
@@ -26,6 +27,16 @@ export function createFakeApi() {
   const vaults = new Map<string, string>();
   const docs = new Map<string, Doc>();
   const fail = (error: string, status: number) => Response.json({ error }, { status });
+  const describeView = (id: string, doc: Doc) => ({
+    id,
+    owner_id: doc.owner,
+    owner_name: doc.owner,
+    recipient_name: doc.view!.recipient_id,
+    ...doc.view,
+    status: "active",
+    ended_at: null,
+    deleted_at: null,
+  });
 
   return async (input: string, init: RequestInit = {}): Promise<Response> => {
     const url = new URL(input);
@@ -69,6 +80,43 @@ export function createFakeApi() {
       for (const id of body.record_ids) docs.get(id)!.granted.add(body.recipient_id);
       return Response.json({ grants: [] });
     }
+    if (path === "/health") return Response.json({ chain: false });
+    if (path === "/views" && post) {
+      const form = init.body as FormData;
+      const view = JSON.parse(String(form.get("view")));
+      const info = view.client_info as EncryptionInfo;
+      const { recipient_id, expires_at } = view;
+      const doc: Doc = {
+        owner: uid,
+        name: "record-view.txt",
+        info,
+        data: await (form.get("file") as File).arrayBuffer(),
+        shares: new Map([[recipient_id, view.envelope]]),
+        granted: new Set([recipient_id]),
+        view: { recipient_id, expires_at, created_at: new Date().toISOString() },
+      };
+      docs.set(info.manifest.record_id, doc);
+      return Response.json(describeView(info.manifest.record_id, doc));
+    }
+    if (path === "/views")
+      return Response.json(
+        [...docs]
+          .filter(([, doc]) => doc.view && [doc.owner, doc.view.recipient_id].includes(uid))
+          .map(([id, doc]) => describeView(id, doc)),
+      );
+    const ending = path.match(/^\/views\/([^/]+)\/end$/);
+    if (ending) {
+      const doc = docs.get(ending[1]!);
+      if (doc?.owner !== uid) return fail("View not found", 404);
+      docs.delete(ending[1]!);
+      const now = new Date().toISOString();
+      return Response.json({
+        ...describeView(ending[1]!, doc),
+        status: "revoked",
+        ended_at: now,
+        deleted_at: now,
+      });
+    }
     if (path === "/records" && post) {
       const form = init.body as FormData;
       const info = JSON.parse(String(form.get("client_info"))) as EncryptionInfo;
@@ -88,11 +136,12 @@ export function createFakeApi() {
     if (path === "/records")
       return Response.json(
         [...docs]
-          .filter(([, doc]) => doc.owner === uid)
+          .filter(([, doc]) => doc.owner === uid && !doc.view)
           .map(([id, doc]) => ({ id, name: doc.name, client_encrypted: true })),
       );
     const [, id, action] = path.match(/^\/records\/([^/]+)\/(\w+)$/)!;
-    const doc = docs.get(id!)!;
+    const doc = docs.get(id!);
+    if (!doc) return fail("Record not found", 404);
     const { manifest } = doc.info;
     if (doc.owner !== uid && ((post && action !== "document") || !doc.granted.has(uid)))
       return fail("Record not found or access denied", 403);
